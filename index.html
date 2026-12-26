@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>English খেলা</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10263a;color:#fff;font-family:system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+main{max-width:460px;margin:0 auto;padding:16px}
+h1{text-align:center;margin:10px 0}
+button{font:inherit;font-size:18px;border:0;border-radius:14px;padding:14px;cursor:pointer;background:#fff;color:#10263a}
+.full{display:block;width:100%;margin:10px 0;text-align:left}
+.go{background:#ffc83d;text-align:center;font-weight:700}
+.ok{background:#4cd98a}.no{background:#ff7b7b}
+.bar{display:flex;justify-content:space-between;align-items:center}
+.card{background:#1c3b57;border-radius:18px;padding:22px 14px;text-align:center;margin:14px 0}
+.big{font-size:32px;font-weight:700;margin:6px 0}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;min-height:54px;margin:10px 0}
+p{line-height:1.5}
+.cut{text-decoration:line-through;opacity:.35}
+.time{height:10px;background:#ffffff33;border-radius:9px;overflow:hidden}
+.time i{display:block;height:100%;background:#ffc83d}
+.time.low i{background:#ff7b7b}
+</style>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#10263a">
+</head>
+<body>
+<main id="app"></main>
+<script>
+const W=s=>s.split(',').map(x=>x.split('='));
+const LEVELS=[
+{name:'🍎 খাবার',words:W('Rice=ভাত,Water=পানি,Milk=দুধ,Egg=ডিম,Fish=মাছ,Bread=রুটি,Fruit=ফল,Salt=লবণ,Sugar=চিনি,Meat=মাংস,Mango=আম,Banana=কলা'),
+ sent:W('I eat rice=আমি ভাত খাই,I drink water=আমি পানি পান করি,She likes mangoes=সে আম পছন্দ করে')},
+{name:'🏠 ঘর ও পরিবার',words:W('Mother=মা,Father=বাবা,Brother=ভাই,Sister=বোন,House=বাড়ি,Door=দরজা,Window=জানালা,Chair=চেয়ার,Bed=বিছানা,Kitchen=রান্নাঘর,Friend=বন্ধু,Child=শিশু'),
+ sent:W('This is my house=এটি আমার বাড়ি,My mother is kind=আমার মা দয়ালু,Please open the door=দয়া করে দরজা খুলুন')},
+{name:'🏃 কাজ (Verb)',words:W('Go=যাওয়া,Come=আসা,Eat=খাওয়া,Sleep=ঘুমানো,Read=পড়া,Write=লেখা,Run=দৌড়ানো,Speak=কথা বলা,Buy=কেনা,Give=দেওয়া,Learn=শেখা,Work=কাজ করা'),
+ sent:W('I want to learn English=আমি ইংরেজি শিখতে চাই,He goes to school=সে স্কুলে যায়,We are reading books=আমরা বই পড়ছি')},
+{name:'💬 দৈনন্দিন কথা',words:W('Hello=হ্যালো,Thank you=ধন্যবাদ,Sorry=দুঃখিত,Please=দয়া করে,Today=আজ,Tomorrow=আগামীকাল,Yesterday=গতকাল,Morning=সকাল,Night=রাত,Help=সাহায্য,Money=টাকা,Time=সময়'),
+ sent:W('How are you=আপনি কেমন আছেন,What is your name=আপনার নাম কী,Where do you live=আপনি কোথায় থাকেন,Can you help me=আপনি কি আমাকে সাহায্য করতে পারেন')}
+];
+const app=document.getElementById('app');
+let best={};try{best=JSON.parse(localStorage.getItem('ek_best'))||{}}catch(e){}
+let L,queue,score,lives,done,total,streak,clock,expire,cut,hintBtn;
+let wrong=[];try{wrong=JSON.parse(localStorage.getItem('ek_wrong'))||[]}catch(e){}
+const saveWrong=()=>{try{localStorage.setItem('ek_wrong',JSON.stringify(wrong))}catch(e){}};
+function beep(ok){try{const a=beep.a||(beep.a=new AudioContext()),o=a.createOscillator(),g=a.createGain();o.frequency.value=ok?880:200;g.gain.value=.12;o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+.18)}catch(e){}}
+function startClock(sec){
+ const t=el('p','','');const bar=el('div','time');const fill=el('i','',null,bar);
+ app.insertBefore(t,app.querySelector('.card'));app.insertBefore(bar,app.querySelector('.card'));
+ let left=sec*10;
+ const draw=()=>{t.textContent='⏱️ '+Math.ceil(left/10)+' সেকেন্ড';fill.style.width=left/sec*10+'%';if(left<=50)bar.className='time low'};
+ draw();
+ clock=setInterval(()=>{if(document.hidden)return;left--;draw();
+  if(cut&&(left===sec*6||left===sec*3))cut();
+  if(left<=0)expire();
+ },100);
+}
+const mix=a=>{a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+function el(tag,cls,text,parent=app){const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;parent.appendChild(e);return e}
+function say(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.rate=.85;speechSynthesis.speak(u)}catch(e){}}
+
+function home(){
+ clearInterval(clock);app.innerHTML='';
+ el('h1','','🎮 English খেলা');
+ el('p','','একটি বিষয় বেছে নিন। প্রতিটি সঠিক উত্তরে ১০ পয়েন্ট। ৩টি ভুল হলে খেলা শেষ। সময় কমলে একটি একটি করে ভুল অপশন কেটে যাবে। পরপর সঠিক হলে বোনাস!');
+ LEVELS.forEach((l,i)=>el('button','full',l.name+(best[i]?'  ⭐ '+best[i]:'')).onclick=()=>start(i));
+ if(wrong.length)el('button','full go','📒 ভুলের খাতা ('+wrong.length+')').onclick=notebook;
+}
+function notebook(){
+ app.innerHTML='';
+ el('button','','← ফিরে যান').onclick=home;
+ el('h1','','📒 ভুলের খাতা');
+ el('p','','শব্দে চাপ দিলে উচ্চারণ শুনবেন। খেলায় সঠিক উত্তর দিলে সেটি খাতা থেকে মুছে যাবে।');
+ wrong.forEach(w=>el('button','full','🔊 '+w.en+' = '+w.bn).onclick=()=>say(w.en));
+}
+function start(i){
+ L=i;score=0;lives=3;done=0;streak=0;
+ const w=mix(LEVELS[i].words).slice(0,9).map((x,n)=>({type:['meaning','listen','spell'][n%3],en:x[0],bn:x[1]}));
+ const s=LEVELS[i].sent.map(x=>({type:'sentence',en:x[0],bn:x[1]}));
+ queue=mix([...w,...s]);total=queue.length;next();
+}
+function next(){
+ clearInterval(clock);cut=null;
+ if(!lives||!queue.length)return end();
+ app.innerHTML='';
+ const q=queue[0];
+ const bar=el('div','bar');
+ el('button','','← ফিরে যান',bar).onclick=home;
+ el('span','','❤️'.repeat(lives)+'  '+score+' পয়েন্ট',bar);
+ el('p','',done+' / '+total+' শেষ');
+ const card=el('div','card');
+ ({meaning,listen,spell,sentence})[q.type](q,card);
+ startClock(q.type==='sentence'?45:q.type==='spell'?30:20);
+}
+function meaning(q,card){
+ el('div','','ইংরেজিতে কী বলে?',card);el('div','big',q.bn,card);
+ choices(q,q.en,0);
+}
+function listen(q,card){
+ el('div','','শুনে বাংলা অর্থ বেছে নিন',card);
+ el('button','go','🔊 আবার শুনুন',card).onclick=()=>say(q.en);
+ el('p','','শব্দ না শুনলে: '+q.en,card).style.opacity=.5;
+ say(q.en);choices(q,q.bn,1);
+}
+function choices(q,right,col){
+ const others=mix(LEVELS[L].words.map(w=>w[col]).filter(x=>x!==right)).slice(0,3);
+ const btns=mix([right,...others]).map(o=>{const b=el('button','full',o);b.onclick=()=>{
+  reveal();
+  if(o!==right)b.className='full no';
+  answer(q,o===right,o);
+ };return b});
+ const reveal=()=>btns.forEach(x=>{x.disabled=true;if(x.textContent===right)x.className='full ok'});
+ cut=()=>{const c=mix(btns.filter(x=>x.textContent!==right&&!x.disabled))[0];if(c){c.disabled=true;c.className='full cut'}};
+ expire=()=>{reveal();answer(q,false)};
+}
+function spell(q,card){
+ el('div','','অক্ষর সাজিয়ে ইংরেজি শব্দ লিখুন',card);el('div','big',q.bn,card);
+ build(q,[...q.en.replace(/ /g,'␣')],'');
+}
+function sentence(q,card){
+ el('div','','শব্দ সাজিয়ে বাক্য বানান',card);el('div','big',q.bn,card);
+ build(q,q.en.split(' '),' ');
+}
+function build(q,parts,join){
+ const target=parts.join(join);let picked=[],locked=false;
+ const out=el('div','chips');el('hr','');const pool=el('div','chips');
+ mix(parts).forEach(p=>{const b=el('button','',p,pool);b.onclick=()=>{
+  if(locked)return;
+  b.style.visibility='hidden';
+  const c=el('button','go',p,out),item={p,c};picked.push(item);
+  c.onclick=()=>{if(locked)return;picked=picked.filter(x=>x!==item);c.remove();b.style.visibility='visible'};
+  if(picked.length===parts.length){
+   locked=true;const got=picked.map(x=>x.p);
+   picked.forEach((x,i)=>x.c.className=got[i]===parts[i]?'ok':'no');
+   answer(q,got.join(join)===target,got.join(join).replace(/␣/g,' '));
+  }
+ }});
+ expire=()=>{locked=true;answer(q,false)};
+}
+function answer(q,ok,mine){
+ clearInterval(clock);queue.shift();
+ let bonus=0;
+ const i=wrong.findIndex(w=>w.en===q.en);
+ if(ok){streak++;bonus=streak>=3?5:0;score+=10+bonus;done++;if(i>=0)wrong.splice(i,1)}
+ else{streak=0;lives--;queue.push(q);if(i<0)wrong.push({en:q.en,bn:q.bn})}
+ saveWrong();beep(ok);setTimeout(()=>say(q.en),250);
+ const box=el('div','card');
+ el('div','',ok?'✅ সঠিক!'+(bonus?' 🔥 পরপর '+streak+'টি, বোনাস +'+bonus:''):mine?'❌ ভুল হয়েছে':'⏰ সময় শেষ!',box);
+ if(!ok&&mine){
+  el('p','','আপনার উত্তর: '+mine,box).className='cut';
+  const m=LEVELS[L].words.find(w=>w[1]===mine);
+  if(m&&q.type==='listen')el('p','','"'+mine+'" এর ইংরেজি: '+m[0],box);
+  const n=LEVELS[L].words.find(w=>w[0]===mine);
+  if(n&&q.type==='meaning')el('p','','"'+mine+'" মানে: '+n[1],box);
+ }
+ if(!ok)el('div','','✔️ সঠিক উত্তর:',box);
+ el('div','big',q.en,box);el('div','',q.bn,box);
+ el('button','full','🔊 উচ্চারণ শুনুন',box).onclick=()=>say(q.en);
+ el('button','full go','পরেরটি →',box).onclick=next;
+ box.scrollIntoView({behavior:'smooth'});
+}
+function end(){
+ if(score>(best[L]||0)){best[L]=score;try{localStorage.setItem('ek_best',JSON.stringify(best))}catch(e){}}
+ app.innerHTML='';
+ const c=el('div','card');
+ el('div','big',lives?'🏆 লেভেল শেষ!':'💪 আবার চেষ্টা করুন',c);
+ el('p','','আপনার স্কোর: '+score,c);
+ el('button','full go','আবার খেলুন').onclick=()=>start(L);
+ el('button','full','অন্য বিষয়').onclick=home;
+}
+home();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
